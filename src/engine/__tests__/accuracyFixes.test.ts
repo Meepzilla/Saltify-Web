@@ -89,11 +89,11 @@ describe('Whisper post-processing', () => {
     expect(applyAutoMazes('He said (um) hi.')).toBe('He said (um) hi.');
   });
 
-  it('does not split on abbreviations and drops filler-only utterances', () => {
+  it('does not split on abbreviations and keeps filler-only pieces as mazes (zero deletion)', () => {
     const out = formatWhisperChunks([
       { timestamp: [0, 3], text: ' Mr. Smith has a dog. He is big!' },
       { timestamp: [4, 5], text: ' Uh.' },
     ]);
-    expect(out).toBe('[0:00] Mr Smith has a dog.\n[0:01] He is big!');
+    expect(out).toBe('[0:00] Mr Smith has a dog.\n[0:01] He is big (Uh)!');
   });
 });

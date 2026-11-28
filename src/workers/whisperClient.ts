@@ -23,6 +23,10 @@ export interface TranscribeResult {
   secondOpinionModelId?: WhisperModelId;
   backendUsed: 'webgpu' | 'wasm' | 'cloud';
   speakerCount: 1 | 2;
+  /** Raw ASR text before segmentation / maze coding (for verifying fillers survived). */
+  rawTranscript?: string;
+  /** SALT validator and cleanup notes. */
+  qualityNotes?: string[];
 }
 
 export interface PreloadResult {
@@ -38,6 +42,8 @@ export interface WhisperModelRuntimeOptions {
   vocabulary?: string;
   /** 'speech-first' (default) or 'classic' (pre-1.12 fixed chunks, no re-checks). */
   chunking?: 'speech-first' | 'classic';
+  /** Keep filled pauses and disfluencies verbatim (default true). */
+  verbatim?: boolean;
   device: ComputeDevice;
   modelSource: ModelSource;
   customModelBaseUrl: string;
@@ -61,6 +67,8 @@ export interface RawTranscription {
   wordConfidence?: WordConfidenceMap;
   secondOpinionModelId?: WhisperModelId;
   backendUsed: 'webgpu' | 'wasm' | 'cloud';
+  rawTranscript?: string;
+  qualityNotes?: string[];
 }
 
 /** Warn when the worker has said nothing for this long during a job. */
@@ -146,6 +154,7 @@ export class WhisperWorkerClient {
         compareModelId: options.compareModelId,
         vocabulary: options.vocabulary,
         chunking: options.chunking,
+        verbatim: options.verbatim,
         device: options.device,
         modelSource: options.modelSource,
         customModelBaseUrl: options.customModelBaseUrl,
@@ -173,6 +182,7 @@ export class WhisperWorkerClient {
         compareModelId: options.compareModelId,
         vocabulary: options.vocabulary,
         chunking: options.chunking,
+        verbatim: options.verbatim,
         device: options.device,
         modelSource: options.modelSource,
         customModelBaseUrl: options.customModelBaseUrl,
@@ -207,6 +217,8 @@ export class WhisperWorkerClient {
       secondOpinionModelId: raw.secondOpinionModelId,
       backendUsed: raw.backendUsed,
       speakerCount: diarized.speakerCount,
+      rawTranscript: raw.rawTranscript,
+      qualityNotes: raw.qualityNotes,
     };
   }
 
@@ -226,6 +238,7 @@ export class WhisperWorkerClient {
           vocabulary: options.vocabulary,
           signal: controller.signal,
           chunking: options.chunking,
+          verbatim: options.verbatim,
         },
         callbacks.onProgress
       );
@@ -322,6 +335,8 @@ export class WhisperWorkerClient {
             utterances: msg.utterances,
             wordConfidence: msg.wordConfidence,
             secondOpinionModelId: msg.secondOpinionModelId,
+            rawTranscript: msg.rawTranscript,
+            qualityNotes: msg.qualityNotes,
             backendUsed: msg.backendUsed,
           } as T);
         } else if (msg.type === 'error') {

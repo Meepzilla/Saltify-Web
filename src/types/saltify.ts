@@ -146,6 +146,8 @@ export interface SessionRecord {
   secondOpinionModelId?: WhisperModelId;
   /** Expected words for this sample (names, story vocabulary), given to Whisper as a hint. */
   vocabulary?: string;
+  /** Raw ASR output of the last transcription, before segmentation and maze coding. */
+  rawAsrText?: string;
 }
 
 export interface UtteranceLine {
@@ -255,6 +257,10 @@ export interface AppSettings {
   transcriptionMethodChosen: boolean;
   /** Transcribe in the background while recording (when the model is already downloaded). */
   transcribeWhileRecording: boolean;
+  /** Keep filled pauses and disfluencies verbatim at the ASR layer (verbatim initial prompt). */
+  verbatimFillers: boolean;
+  /** Write the raw ASR output (before segmentation) to the on-device log after transcription. */
+  logRawAsr: boolean;
   /** Allow the Cloudflare-hosted model (audio leaves the device). Off by default. */
   cloudTranscriptionEnabled: boolean;
   /** Access key for this server's /api/transcribe (the CLOUD_TRANSCRIBE_KEY secret). */
@@ -284,6 +290,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   transcriptionMethod: 'classic',
   transcriptionMethodChosen: false,
   transcribeWhileRecording: true,
+  verbatimFillers: true,
+  logRawAsr: false,
   cloudTranscriptionEnabled: false,
   cloudAccessKey: '',
   uncertainWordThreshold: 0.6,

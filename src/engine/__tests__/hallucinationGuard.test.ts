@@ -24,8 +24,12 @@ describe('hallucination guard', () => {
   });
 
   it('collapses phrase loops inside one chunk', () => {
-    expect(collapseRepeatedPhrase('and then the the the the the dog')).toBe('and then the dog');
-    expect(collapseRepeatedPhrase('I like it I like it I like it I like it a lot')).toBe('I like it a lot');
+    // A Whisper decoding loop (8+ repeats) collapses…
+    expect(collapseRepeatedPhrase('and then the the the the the the the the the dog')).toBe('and then the dog');
+    expect(collapseRepeatedPhrase(`${'I like it '.repeat(8)}a lot`)).toBe('I like it a lot');
+    // …but real stuttering and repetition is kept verbatim for maze coding (zero deletion)
+    expect(collapseRepeatedPhrase('and then the the the the the dog')).toBe('and then the the the the the dog');
+    expect(collapseRepeatedPhrase('I like it I like it I like it I like it a lot')).toBe('I like it I like it I like it I like it a lot');
     expect(collapseRepeatedPhrase('no no no')).toBe('no no no');
   });
 
