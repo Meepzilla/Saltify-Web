@@ -2,6 +2,7 @@ import {
   AlignLeft,
   AudioLines,
   Check,
+  Copy,
   Replace,
   List,
   Lock,
@@ -64,6 +65,9 @@ interface TranscriptionPaneProps {
   /** Live review sensitivity for flags. */
   flagThresholds?: FlagThresholds;
   onChangeFlagThresholds?: (next: FlagThresholds) => void;
+  /** Copies the raw ASR output (before segmentation / maze coding) of the last transcription. */
+  onCopyRawAsr?: () => void;
+  rawAsrWordCount?: number;
 }
 
 export function TranscriptionPane({
@@ -89,6 +93,8 @@ export function TranscriptionPane({
   onResolveWord,
   flagThresholds,
   onChangeFlagThresholds,
+  onCopyRawAsr,
+  rawAsrWordCount = 0,
 }: TranscriptionPaneProps) {
   const [locked, setLocked] = useState(true);
   const [viewMode, setViewMode] = useState<'interactive' | 'raw'>('interactive');
@@ -422,6 +428,18 @@ export function TranscriptionPane({
                           onChange={onChangeFlagThresholds}
                         />
                       ),
+                    },
+                  ]
+                : []),
+              ...(onCopyRawAsr
+                ? [
+                    {
+                      key: 'raw-asr',
+                      label: 'Copy raw ASR output',
+                      hint: rawAsrWordCount > 0 ? `${rawAsrWordCount} words` : 'none yet',
+                      icon: <Copy size={15} />,
+                      disabled: rawAsrWordCount === 0,
+                      onSelect: onCopyRawAsr,
                     },
                   ]
                 : []),

@@ -35,13 +35,20 @@ export function findRepeatedRuns(chunks: TimedChunk[], minRun = 3): Array<[numbe
   return runs;
 }
 
-/** Collapses a phrase of 1–4 words repeated 4+ times in a row inside one text ("no no no no no"). */
+/**
+ * Repeats at or above this count are a Whisper decoding loop ("the the the …" for a whole
+ * window), not speech. Real stuttering and revisions ("I I I I want") stay below it and are kept
+ * verbatim, to be coded as SALT mazes (zero deletion).
+ */
+export const LOOP_REPEAT_THRESHOLD = 8;
+
+/** Collapses a phrase of 1–4 words repeated LOOP_REPEAT_THRESHOLD+ times in a row (a model loop). */
 export function collapseRepeatedPhrase(text: string): string {
   const words = text.trim().split(/\s+/).filter(Boolean);
-  if (words.length < 4) return text;
+  if (words.length < LOOP_REPEAT_THRESHOLD) return text;
   const norm = words.map((w) => normalizeChunkText(w));
   for (let size = 1; size <= 4; size++) {
-    for (let i = 0; i + size * 4 <= words.length; i++) {
+    for (let i = 0; i + size * LOOP_REPEAT_THRESHOLD <= words.length; i++) {
       let reps = 1;
       while (
         i + (reps + 1) * size <= words.length &&
@@ -49,7 +56,7 @@ export function collapseRepeatedPhrase(text: string): string {
       ) {
         reps++;
       }
-      if (reps >= 4) {
+      if (reps >= LOOP_REPEAT_THRESHOLD) {
         const kept = [...words.slice(0, i + size), ...words.slice(i + reps * size)];
         return collapseRepeatedPhrase(kept.join(' '));
       }

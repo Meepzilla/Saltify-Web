@@ -1,5 +1,6 @@
 import { dropInventedUtterances } from '../engine/hallucinationGuard';
 import { LiveSegmenter } from '../engine/liveSegmenter';
+import { validateSaltTranscript } from '../engine/saltSegmentation';
 import { autoAssignSpeakersInTranscript } from '../engine/speakerDiarizer';
 import { formatTimestamp } from '../engine/transcriptFormat';
 import type { WordConfidenceMap } from '../engine/wordConfidence';
@@ -20,6 +21,10 @@ export interface LiveTranscriptResult {
   speakerCount: 1 | 2;
   /** Seconds between Stop and the finished transcript. */
   finishSec: number;
+  /** Raw ASR text of all segments, before segmentation / maze coding. */
+  rawTranscript: string;
+  /** SALT validator and cleanup notes. */
+  qualityNotes: string[];
 }
 
 /**
@@ -36,6 +41,8 @@ export class LiveTranscriber {
   private failed: unknown = null;
   private utterances: LiveUtterance[] = [];
   private confidence: WordConfidenceMap = {};
+  private rawParts: string[] = [];
+  private notes: string[] = [];
   private idleWaiters: Array<() => void> = [];
   private cancelled = false;
   private readonly client: WhisperWorkerClient;
@@ -104,7 +111,12 @@ export class LiveTranscriber {
       if (this.failed) throw this.failed;
       const audio = this.segmenter.allAudio();
       const kept = dropInventedUtterances(this.utterances, audio, 16000);
-      const transcript = kept.map((u) => `[${formatTimestamp(u.startSec)}] ${u.text}`).join('\n');
+      // Final SALT validation over the whole recording (terminal punctuation on every line)
+      const validation = validateSaltTranscript(
+        kept.map((u) => u.text).join(' '),
+        kept.map((u) => `[${formatTimestamp(u.startSec)}] ${u.text}`)
+      );
+      const transcript = validation.lines.join('\n');
       onProgress?.('Assigning speakers locally', 0.97);
       await new Promise((r) => setTimeout(r, 0));
       const diarized = autoAssignSpeakersInTranscript(transcript, aliases, audio, 16000, {
@@ -116,6 +128,8 @@ export class LiveTranscriber {
         wordConfidence: Object.keys(this.confidence).length ? this.confidence : undefined,
         speakerCount: diarized.speakerCount,
         finishSec: (Date.now() - stoppedAt) / 1000,
+        rawTranscript: this.rawParts.join(' '),
+        qualityNotes: [...this.notes, ...validation.warnings],
       };
     } finally {
       clearInterval(progressTimer);
@@ -133,6 +147,8 @@ export class LiveTranscriber {
     this.client
       .transcribeRaw(seg.samples, this.options)
       .then((res) => {
+        if (res.rawTranscript) this.rawParts.push(res.rawTranscript);
+        for (const note of res.qualityNotes ?? []) this.notes.push(note);
         for (const u of res.utterances ?? []) {
           this.utterances.push({ startSec: u.startSec + seg.startSec, endSec: u.endSec + seg.startSec, text: u.text });
         }

@@ -7,6 +7,7 @@ import { encodeWavBlob } from '../engine/audioProcessing';
 import { collapseRepetitions, dropInventedUtterances, dropSilentChunks } from '../engine/hallucinationGuard';
 import { sliceAudioIntoPauseAwareChunks } from '../engine/audioProcessing';
 import { buildSpeechSlices, type TranscriptionSlice } from '../engine/speechChunking';
+import { buildAsrPrompt, validateSaltTranscript } from '../engine/saltSegmentation';
 import { extractWhisperUtterances } from '../engine/transcriptFormat';
 import { buildWordConfidenceMap, STORE_CONFIDENCE_BELOW, type WordProbability } from '../engine/wordConfidence';
 
@@ -23,6 +24,8 @@ export interface CloudRawResult {
   utterances: Array<{ startSec: number; endSec: number; timestampStr?: string; text: string }>;
   wordConfidence?: ReturnType<typeof buildWordConfidenceMap>;
   backendUsed: 'cloud';
+  rawTranscript?: string;
+  qualityNotes?: string[];
 }
 
 export class CloudTranscriptionError extends Error {}
@@ -56,6 +59,8 @@ export async function cloudTranscribeRaw(
     endpoint?: string;
     /** 'classic' (default): fixed ~26 s chunks; 'speech-first': speech-only windows. */
     chunking?: 'speech-first' | 'classic';
+    /** Keep filled pauses and disfluencies verbatim (default true). */
+    verbatim?: boolean;
   },
   onProgress?: (stage: string, progress: number, detail?: string) => void
 ): Promise<CloudRawResult> {
@@ -81,7 +86,10 @@ export async function cloudTranscribeRaw(
     const res = await fetch(options.endpoint ?? '/api/transcribe', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-saltify-key': options.accessKey.trim() },
-      body: JSON.stringify({ audio: await wavBase64(slice.samples), prompt: options.vocabulary ?? '' }),
+      body: JSON.stringify({
+        audio: await wavBase64(slice.samples),
+        prompt: buildAsrPrompt(options.verbatim !== false, options.vocabulary),
+      }),
       signal: options.signal,
     });
     if (!res.ok) {
@@ -123,17 +131,20 @@ export async function cloudTranscribeRaw(
   );
 
   const chunks = perSlice.flatMap((s) => s.chunks).sort((a, b) => a.timestamp[0] - b.timestamp[0]);
-  const utterances = dropInventedUtterances(
-    extractWhisperUtterances(dropSilentChunks(collapseRepetitions(chunks), audio16k, 16000), regions),
-    audio16k,
-    16000
+  const rawTranscript = chunks.map((c) => c.text.trim()).filter(Boolean).join(' ');
+  const cleaned = dropSilentChunks(collapseRepetitions(chunks), audio16k, 16000);
+  const kept = dropInventedUtterances(extractWhisperUtterances(cleaned, regions), audio16k, 16000);
+  const validation = validateSaltTranscript(
+    cleaned.map((c) => c.text).join(' '),
+    kept.map((u) => `[${u.timestampStr}] ${u.text}`)
   );
-  const transcript = utterances.map((u) => `[${u.timestampStr}] ${u.text}`).join('\n');
+  const utterances = kept.map((u, i) => ({ ...u, text: validation.lines[i].replace(/^\[\d+:\d{2}\]\s*/, '') }));
+  const transcript = validation.lines.join('\n');
   let wordConfidence: CloudRawResult['wordConfidence'];
   try {
     wordConfidence = buildWordConfidenceMap(transcript, perSlice.flatMap((s) => s.words), STORE_CONFIDENCE_BELOW);
   } catch {
     wordConfidence = undefined;
   }
-  return { transcript, utterances, wordConfidence, backendUsed: 'cloud' };
+  return { transcript, utterances, wordConfidence, backendUsed: 'cloud', rawTranscript, qualityNotes: validation.warnings };
 }

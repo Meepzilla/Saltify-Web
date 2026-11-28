@@ -15,6 +15,7 @@ import {
   sparseChunks,
   uncoveredPieces,
 } from '../engine/speechChunking';
+import { buildAsrPrompt, spokenWords, validateSaltTranscript } from '../engine/saltSegmentation';
 import {
   collapseRepetitions,
   dropInventedUtterances,
@@ -82,6 +83,8 @@ export type WorkerRequest =
       compareModelId?: WhisperModelId;
       /** Expected words (names, story vocabulary) given to Whisper as a prompt hint. */
       vocabulary?: string;
+      /** Keep filled pauses and disfluencies verbatim (verbatim initial prompt). Default true. */
+      verbatim?: boolean;
       /** 'classic' (default): pre-1.12 fixed chunks. 'speech-first': skip silence, safety-net re-checks. */
       chunking?: 'speech-first' | 'classic';
       device: ComputeDevice;
@@ -120,6 +123,10 @@ export type WorkerResponse =
       /** The second-opinion model that was compared, when it ran successfully. */
       secondOpinionModelId?: WhisperModelId;
       backendUsed: 'webgpu' | 'wasm';
+      /** Raw ASR text before segmentation, maze coding and cleanup (for verification). */
+      rawTranscript?: string;
+      /** SALT validator and cleanup notes (missing punctuation fixed, words removed, …). */
+      qualityNotes?: string[];
     }
   | {
       type: 'error';
@@ -755,6 +762,8 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       }
 
       const allChunks: Array<{ timestamp: [number, number | null]; text: string }> = [];
+      // Verbatim prompt (keeps "um", "uh", repetitions) + the session's expected words
+      const asrPrompt = buildAsrPrompt(req.verbatim !== false, req.vocabulary);
       /** Recognized words per Whisper segment, with the segment's span in recording time. */
       const records: WordRecord[] = [];
       // Second opinion compares two Whisper models (Moonshine is used on its own)
@@ -876,7 +885,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
           recorder = new TokenConfidenceRecorder();
           recorder.onStep = beat;
           // The anti-loop retry drops the vocabulary prompt (prompts make loops more likely)
-          const promptIds = antiLoop ? null : buildVocabularyPromptIds(pipe, req.vocabulary);
+          const promptIds = antiLoop ? null : buildVocabularyPromptIds(pipe, asrPrompt);
           usedPrompt = promptIds !== null;
           return pipe(slice.samples, {
             return_timestamps: true,
@@ -990,7 +999,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
             const win = packSpeechWindows(req.audio, regions, 16000, SPEECH_WINDOW_SEC, 0.6)[0];
             const rec = new TokenConfidenceRecorder();
             rec.onStep = heartbeat(i, win.samples.length / 16000, 're-checking');
-            const promptIds = buildVocabularyPromptIds(transcriber, req.vocabulary);
+            const promptIds = buildVocabularyPromptIds(transcriber, asrPrompt);
             const out = await transcriber(win.samples, {
               return_timestamps: true,
               max_new_tokens: maxTokensFor(win),
@@ -1101,7 +1110,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
             });
             setStage(`second-opinion segment ${i + 1} of ${slices.length}`);
             const secondRecorder = new TokenConfidenceRecorder();
-            const secondPrompt = buildVocabularyPromptIds(second.transcriber, req.vocabulary);
+            const secondPrompt = buildVocabularyPromptIds(second.transcriber, asrPrompt);
             await second.transcriber(slices[i].samples, {
               return_timestamps: true,
               max_new_tokens: maxTokensFor(slices[i]),
@@ -1135,11 +1144,29 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       }
 
       const allWords = records.flatMap((r) => r.words);
+      const ordered = [...allChunks].sort((a, b) => a.timestamp[0] - b.timestamp[0]);
+      const rawTranscript = ordered.map((c) => c.text.trim()).filter(Boolean).join(' ');
       // Remove leftover repetition loops and text produced over silence
       const cleanedChunks = dropSilentChunks(collapseRepetitions(allChunks), req.audio, 16000);
+      const formatted = extractWhisperUtterances(cleanedChunks, speechRegions);
       // Drop Whisper's stock invented phrases ("Thank you." over noise) and same-moment duplicates
-      const utterances = dropInventedUtterances(extractWhisperUtterances(cleanedChunks, speechRegions), req.audio, 16000);
-      const transcript = utterances.map((u) => `[${u.timestampStr}] ${u.text}`).join('\n');
+      const kept = dropInventedUtterances(formatted, req.audio, 16000);
+      // SALT validator: terminal punctuation on every line; formatting must not drop any word
+      const validation = validateSaltTranscript(
+        cleanedChunks.map((c) => c.text).join(' '),
+        kept.map((u) => `[${u.timestampStr}] ${u.text}`)
+      );
+      const utterances = kept.map((u, i) => ({ ...u, text: validation.lines[i].replace(/^\[\d+:\d{2}\]\s*/, '') }));
+      const transcript = validation.lines.join('\n');
+      const qualityNotes = [...validation.warnings];
+      const asrRemoved = spokenWords(rawTranscript).length - spokenWords(cleanedChunks.map((c) => c.text).join(' ')).length;
+      const inventedRemoved =
+        formatted.reduce((n, u) => n + spokenWords(u.text).length, 0) - kept.reduce((n, u) => n + spokenWords(u.text).length, 0);
+      if (asrRemoved + inventedRemoved > 0) {
+        qualityNotes.push(
+          `${asrRemoved + inventedRemoved} word(s) removed as likely Whisper inventions (repetition loops, text over silence, stock phrases like "Thank you."); see the raw ASR output.`
+        );
+      }
       let wordConfidence: WordConfidenceMap | undefined;
       try {
         // Store nearly every word's confidence so review thresholds can be tuned live
@@ -1155,6 +1182,8 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         wordConfidence,
         secondOpinionModelId,
         backendUsed,
+        rawTranscript,
+        qualityNotes,
       });
     }
   } catch (err) {

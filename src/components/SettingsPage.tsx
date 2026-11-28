@@ -688,7 +688,39 @@ export function SettingsPage({
                     <option value="speech-first">Speech-first</option>
                   </select>
                 </div>
-                <label className="settings-toggle-row" htmlFor="setting-live-transcribe" style={{ marginTop: 12 }}>
+                <label className="settings-toggle-row" htmlFor="setting-verbatim-fillers" style={{ marginTop: 12 }}>
+                  <div className="settings-row-info">
+                    <div className="settings-row-title">Keep filled pauses and disfluencies (um, uh)</div>
+                    <div className="settings-row-desc">
+                      Asks Whisper to transcribe verbatim (it otherwise drops “um”, “uh”, repetitions and
+                      restarts) so they can be coded as SALT mazes. No spoken word is deleted during formatting.
+                    </div>
+                  </div>
+                  <input
+                    id="setting-verbatim-fillers"
+                    type="checkbox"
+                    className="settings-toggle-input"
+                    checked={settings.verbatimFillers}
+                    onChange={(e) => onUpdateSettings({ verbatimFillers: e.target.checked })}
+                  />
+                </label>
+                <label className="settings-toggle-row" htmlFor="setting-log-raw-asr">
+                  <div className="settings-row-info">
+                    <div className="settings-row-title">Log raw ASR output</div>
+                    <div className="settings-row-desc">
+                      After each transcription, writes Whisper’s raw text (before segmentation and maze coding)
+                      to Settings → Error log, to check whether fillers survived transcription.
+                    </div>
+                  </div>
+                  <input
+                    id="setting-log-raw-asr"
+                    type="checkbox"
+                    className="settings-toggle-input"
+                    checked={settings.logRawAsr}
+                    onChange={(e) => onUpdateSettings({ logRawAsr: e.target.checked })}
+                  />
+                </label>
+                <label className="settings-toggle-row" htmlFor="setting-live-transcribe">
                   <div className="settings-row-info">
                     <div className="settings-row-title">Transcribe while recording</div>
                     <div className="settings-row-desc">

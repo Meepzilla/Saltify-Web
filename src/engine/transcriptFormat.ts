@@ -1,4 +1,5 @@
 import type { ClientInfo, SpeakerAliases, UtteranceLine } from '../types/saltify';
+import { formatSpeechStretch, isMazeOnly, mazeVerbatim, SOFT_JOIN } from './saltSegmentation';
 
 export function formatTimestamp(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
@@ -21,84 +22,17 @@ export function parseTimestampToSeconds(timestamp: string): number | null {
   return parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
 }
 
-/** SALT filler words that are always coded as mazes. */
-// SALT filled-pause words: AH, EH, ER, HM, HMM, UH, UM, MM (plus common Whisper spellings).
-const FILLER_WORDS = new Set(['um', 'uh', 'uhm', 'umm', 'uhh', 'er', 'erm', 'ah', 'eh', 'hmm', 'hm', 'mm']);
-
-/**
- * Short function words whose immediate repetition ("I I want", "the the dog") is a
- * disfluency in SALT and is coded as a maze: "(I) I want". Content words are left alone
- * because repeating them can be intentional ("very very big", "no no").
- */
-const REPEATABLE_FUNCTION_WORDS = new Set([
-  'i', 'a', 'an', 'the', 'and', 'but', 'so', 'or', 'he', 'she', 'it', 'we', 'they', 'you',
-  'my', 'his', 'her', 'their', 'our', 'your', 'to', 'in', 'on', 'at', 'of', 'with', 'is',
-  'was', 'are', 'that', 'this', 'there', 'then', 'me', 'him', 'them', 'if', 'when', 'because',
-]);
-
 /** Abbreviations that end in "." but do not end a sentence. */
 const NON_TERMINAL_ABBREVIATIONS = /\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Mt|vs|etc|e\.g|i\.e)\.$/i;
 
-function normalizeWord(token: string): string {
-  return token.toLowerCase().replace(/^[^a-z']+|[^a-z']+$/g, '');
-}
 
 /**
- * Converts Whisper disfluencies into SALT mazes:
- * - fillers: "Um, I want, uh, the ball." -> "(Um) I want (uh) the ball."
- * - repeated function words: "I, I want" -> "(I) I want"
- * Adjacent maze words merge into one maze: "(Um I) I want".
+ * Codes disfluencies as SALT mazes without deleting words (see saltSegmentation.mazeVerbatim):
+ * fillers, repetitions, false starts / revisions and filler "like" / "you know".
  * Text already containing parentheses (hand-coded) is returned unchanged.
  */
 export function applyAutoMazes(sentence: string): string {
-  if (!sentence.trim() || sentence.includes('(')) return sentence;
-  const tokens = sentence.split(/\s+/).filter(Boolean);
-  const isMaze = tokens.map(() => false);
-
-  for (let i = 0; i < tokens.length; i++) {
-    const w = normalizeWord(tokens[i]);
-    if (!w) continue;
-    if (FILLER_WORDS.has(w)) {
-      isMaze[i] = true;
-      continue;
-    }
-    const next = i + 1 < tokens.length ? normalizeWord(tokens[i + 1]) : '';
-    if (next && next === w && REPEATABLE_FUNCTION_WORDS.has(w)) {
-      isMaze[i] = true;
-    }
-  }
-
-  if (!isMaze.some(Boolean)) return sentence;
-
-  const out: string[] = [];
-  let group: string[] = [];
-  let groupTrailing = '';
-  const flush = () => {
-    if (group.length > 0) {
-      out.push(`(${group.join(' ')})`);
-      group = [];
-    }
-  };
-
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i];
-    if (isMaze[i]) {
-      // Drop commas around maze words; keep sentence-final punctuation for the utterance
-      const terminal = /[.!?]+$/.exec(tok)?.[0] ?? '';
-      group.push(tok.replace(/[,;:.!?]+$/, ''));
-      groupTrailing = terminal;
-      if (i === tokens.length - 1) {
-        flush();
-        if (groupTrailing && out.length > 0) out[out.length - 1] += groupTrailing;
-      }
-      continue;
-    }
-    flush();
-    groupTrailing = '';
-    out.push(tok);
-  }
-
-  return out.join(' ').replace(/\s+/g, ' ').trim();
+  return mazeVerbatim(sentence);
 }
 
 /**
@@ -126,92 +60,115 @@ export interface FormattedWhisperUtterance {
   text: string;
 }
 
+/** Gap (s) between ASR chunks that ends a stretch of continuous speech (likely a turn change). */
+export const STITCH_GAP_SEC = 1.0;
+
 /**
- * Extracts formatted SALT utterances from Whisper chunks while preserving exact
- * sub-second start/end boundaries (proportionally distributing multi-sentence
- * chunks across [startSec, endSec]) for accurate on-device acoustic diarization.
+ * Extracts SALT utterances from ASR chunks.
+ *
+ * Utterance breaks are decoupled from ASR chunk boundaries: consecutive chunks are first
+ * stitched into stretches of continuous speech (a pause of STITCH_GAP_SEC or more ends a
+ * stretch), each stretch is segmented into complete C-units with verbatim maze coding and
+ * terminal punctuation (see saltSegmentation), and each utterance is then timed from the
+ * chunk timestamps by word position. Start times snap to a nearby detected speech region.
  */
 export function extractWhisperUtterances(
   chunks: Array<{ timestamp: [number, number | null]; text: string }>,
-  /** Detected speech regions (seconds); sentence starts snap to them for accurate timestamps. */
+  /** Detected speech regions (seconds); utterance starts snap to them for accurate timestamps. */
   speechRegions?: Array<{ start: number; end: number }>
 ): FormattedWhisperUtterance[] {
+  // 1) Clean chunks and resolve missing end times
+  const clean = chunks
+    .map((chunk, ci) => {
+      const startSec = Math.max(0, chunk.timestamp?.[0] ?? 0);
+      const nextStart = ci + 1 < chunks.length ? (chunks[ci + 1].timestamp?.[0] ?? null) : null;
+      const rawEnd = chunk.timestamp?.[1] ?? nextStart ?? startSec + 3.0;
+      const text = chunk.text
+        .replace(/`/g, "'")
+        .replace(/\b(Mr|Mrs|Ms|Dr|St|Jr|Sr|Mt)\.(?=\s+[A-Za-z])/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return { startSec, endSec: Math.max(startSec + 0.4, rawEnd), text };
+    })
+    .filter((c) => c.text.length > 0);
+
+  // 2) Stitch continuous speech (soft joins at chunk seams)
+  const stretches: Array<typeof clean> = [];
+  for (const c of clean) {
+    const last = stretches[stretches.length - 1];
+    const prev = last?.[last.length - 1];
+    if (prev && c.startSec - prev.endSec < STITCH_GAP_SEC) last.push(c);
+    else stretches.push([c]);
+  }
+
   const utterances: FormattedWhisperUtterance[] = [];
+  for (const stretch of stretches) {
+    const text = stretch.map((c) => c.text).join(` ${SOFT_JOIN} `);
+    const formatted = formatSpeechStretch(text);
+    if (formatted.length === 0) continue;
 
-  for (let ci = 0; ci < chunks.length; ci++) {
-    const chunk = chunks[ci];
-    const startSec = Math.max(0, chunk.timestamp?.[0] ?? 0);
-    const nextChunkStart =
-      ci + 1 < chunks.length ? (chunks[ci + 1].timestamp?.[0] ?? null) : null;
-    const rawEnd = chunk.timestamp?.[1] ?? nextChunkStart ?? startSec + 3.0;
-    const chunkEnd = Math.max(startSec + 0.4, rawEnd);
-
-    const cleaned = chunk.text
-      .replace(/\.\.\./g, '')
-      .replace(/`/g, "'")
-      .replace(/\s+/g, ' ')
-      .trim();
-
-    if (!cleaned) continue;
-
-    const sentences: string[] = [];
-    for (const rawSentence of splitIntoUtterances(cleaned)) {
-      // SALT: periods are not legal word characters, so "Mr." -> "Mr"
-      const sentence = rawSentence.replace(
-        /\b(Mr|Mrs|Ms|Dr|St|Jr|Sr|Mt)\.(?=\s|$)/g,
-        (m, abbr: string, offset: number, full: string) =>
-          offset + m.length >= full.length ? `${abbr}.` : abbr
-      );
-      const coded = applyAutoMazes(sentence.trim());
-      // Skip utterances that are only fillers, e.g. "(Um.)" — not a countable utterance
-      if (!coded || /^\([^)]*\)[.!?]*$/.test(coded)) continue;
-      sentences.push(coded);
-    }
-
-    if (sentences.length === 0) continue;
-
-    // Speech regions inside this chunk: when there is one per sentence, each sentence takes
-    // its region's timing (pauses separate utterances).
-    const inside = (speechRegions ?? []).filter(
-      (r) => Math.min(r.end, chunkEnd) - Math.max(r.start, startSec) > 0.1
-    );
-    if (sentences.length > 1 && inside.length === sentences.length) {
-      sentences.forEach((text, si) => {
-        const start = si === 0 ? startSec : Math.max(startSec, inside[si].start);
-        const end = si === sentences.length - 1 ? chunkEnd : Math.min(chunkEnd, inside[si].end);
-        utterances.push({ startSec: start, endSec: Math.max(start + 0.25, end), timestampStr: formatTimestamp(start), text });
-      });
+    // Zero deletion: a stretch that is only fillers ("Uh.") joins the previous utterance
+    // instead of becoming an uncountable maze-only line (or being dropped)
+    if (formatted.length === 1 && isMazeOnly(formatted[0].text) && utterances.length > 0) {
+      const prevU = utterances[utterances.length - 1];
+      const term = /[.!?>]$/.exec(prevU.text)?.[0] ?? '.';
+      prevU.text = `${prevU.text.replace(/[.!?>]$/, '')} ${formatted[0].text.replace(/[.!?>]$/, '')}${term}`;
       continue;
     }
 
-    // Otherwise split the chunk span across its sentences by character count, snapping each
-    // sentence start to a nearby speech-region start when one is within 1 s.
-    const weights = sentences.map((s) => Math.max(4, s.replace(/\s+/g, '').length));
-    const totalWeight = weights.reduce((a, b) => a + b, 0);
-    const span = chunkEnd - startSec;
-    let cursor = startSec;
+    // 3) Time each utterance by word position across the stretch's chunks
+    const counts = stretch.map((c) => c.text.split(' ').filter(Boolean).length);
+    const totalRaw = counts.reduce((a, b) => a + b, 0);
+    const totalNorm = Math.max(
+      1,
+      formatted.reduce((n, u) => Math.max(n, u.firstWord + u.wordCount), 0)
+    );
+    const timeAtWord = (normIndex: number) => {
+      const rawIndex = Math.min(totalRaw, (normIndex * totalRaw) / totalNorm);
+      let acc = 0;
+      for (let k = 0; k < stretch.length; k++) {
+        if (rawIndex < acc + counts[k] || k === stretch.length - 1) {
+          const frac = counts[k] > 0 ? Math.min(1, Math.max(0, (rawIndex - acc) / counts[k])) : 0;
+          return stretch[k].startSec + frac * (stretch[k].endSec - stretch[k].startSec);
+        }
+        acc += counts[k];
+      }
+      return stretch[stretch.length - 1].endSec;
+    };
+    const stretchStart = stretch[0].startSec;
+    const stretchEnd = stretch[stretch.length - 1].endSec;
+    const inside = (speechRegions ?? []).filter(
+      (r) => Math.min(r.end, stretchEnd) - Math.max(r.start, stretchStart) > 0.1
+    );
 
-    for (let si = 0; si < sentences.length; si++) {
-      const subDur = span * (weights[si] / totalWeight);
-      const subEnd = si === sentences.length - 1 ? chunkEnd : cursor + subDur;
-      let start = cursor;
-      if (si > 0 && inside.length > 0) {
+    // One detected speech region per utterance: each utterance takes its region's timing
+    const oneRegionEach = formatted.length > 1 && inside.length === formatted.length;
+
+    formatted.forEach((u, ui) => {
+      let start = ui === 0 ? stretchStart : oneRegionEach ? Math.max(stretchStart, inside[ui].start) : timeAtWord(u.firstWord);
+      if (ui > 0 && !oneRegionEach && inside.length > 0) {
         const near = inside
           .map((r) => r.start)
-          .filter((t) => t > startSec + 0.1 && t < chunkEnd)
-          .sort((a, b) => Math.abs(a - cursor) - Math.abs(b - cursor))[0];
-        if (near !== undefined && Math.abs(near - cursor) <= 1) start = near;
+          .filter((t) => t > stretchStart + 0.1 && t < stretchEnd)
+          .sort((a, b) => Math.abs(a - start) - Math.abs(b - start))[0];
+        if (near !== undefined && Math.abs(near - start) <= 1) start = near;
       }
+      const prevStart = utterances.length > 0 ? utterances[utterances.length - 1].startSec : -1;
+      start = Math.max(start, prevStart + 0.01);
+      const end =
+        ui === formatted.length - 1
+          ? stretchEnd
+          : oneRegionEach
+            ? Math.min(stretchEnd, inside[ui].end)
+            : timeAtWord(formatted[ui + 1].firstWord);
       utterances.push({
         startSec: start,
-        endSec: Math.max(start + 0.25, subEnd),
+        endSec: Math.max(start + 0.25, end),
         timestampStr: formatTimestamp(start),
-        text: sentences[si],
+        text: u.text,
       });
-      cursor = subEnd;
-    }
+    });
   }
-
   return utterances;
 }
 

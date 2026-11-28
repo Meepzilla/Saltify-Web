@@ -24,6 +24,43 @@ export const APP_VERSION: string = __APP_VERSION__;
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '1.19.0',
+    date: '2026-11-28',
+    title: 'Verbatim Transcripts and SALT C-Unit Segmentation',
+    summary:
+      'Filled pauses and disfluencies are kept and mazed, utterances are segmented into complete C-units, every line gets terminal punctuation, and times and phone numbers are formatted correctly.',
+    changes: [
+      {
+        category: 'fixed',
+        summary: 'Filled pauses and disfluencies are kept (um, uh, repetitions, restarts)',
+        detail:
+          'Whisper is now prompted to transcribe verbatim (it drops fillers otherwise), and formatting follows a zero-deletion rule: fillers, repetitions, false starts/revisions and filler "like"/"you know" are wrapped in SALT mazes instead of being removed. Filler-only pieces attach to the nearest utterance. Turn it off in Settings → Transcription Method.',
+      },
+      {
+        category: 'fixed',
+        summary: 'Utterances are complete C-units',
+        detail:
+          'Utterance breaks no longer follow Whisper chunk boundaries. Continuous speech is stitched first, then split into one independent clause (with its dependent clauses) per line: coordinated clauses with their own subject ("and he said…") and comma splices become separate utterances; compound predicates and phrases are never split. Unfinished thoughts end with ">".',
+      },
+      {
+        category: 'fixed',
+        summary: 'Every utterance ends with . ? ! or >',
+        detail: 'A final SALT validator checks every line, fixes missing terminal punctuation and logs a warning if any spoken word was lost during formatting.',
+      },
+      {
+        category: 'fixed',
+        summary: 'Times and phone numbers',
+        detail: '"10.45 a.m." → "10:45 a.m.", "2.30pm" → "2:30 p.m."; phone numbers stay on one line ("555-123-4567").',
+      },
+      {
+        category: 'added',
+        summary: 'Raw ASR output for verification',
+        detail:
+          'Transcript ⋯ → Copy raw ASR output gives Whisper\'s text before segmentation and maze coding; Settings → Transcription Method → Log raw ASR output also writes it to the on-device log.',
+      },
+    ],
+  },
+  {
     version: '1.18.0',
     date: '2026-11-28',
     title: 'Classic Transcription by Default; Optional Cloud Transcription',

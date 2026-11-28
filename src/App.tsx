@@ -742,6 +742,33 @@ export default function App() {
     [ingestAudioBlob]
   );
 
+  /**
+   * After a transcription: keep the raw ASR text for verification, log it (debug option) and
+   * record SALT validator notes in the on-device log; warn if formatting lost words.
+   */
+  const reportAsrQuality = useCallback(
+    (rawTranscript: string | undefined, notes: string[] | undefined) => {
+      if (rawTranscript) {
+        console.info('[Saltify] Raw ASR output (before segmentation and maze coding):', rawTranscript);
+        if (settings.logRawAsr) {
+          appendErrorLog({
+            level: 'info',
+            source: 'transcription',
+            title: 'Raw ASR output',
+            message: `${rawTranscript.split(/\s+/).filter(Boolean).length} words before segmentation and maze coding`,
+            details: rawTranscript,
+          });
+        }
+      }
+      for (const note of notes ?? []) {
+        appendErrorLog({ level: 'warning', source: 'salt-validator', title: 'SALT validation', message: note });
+      }
+      const lost = (notes ?? []).find((n) => /missing from the SALT output/.test(n));
+      if (lost) pushToast('warning', 'Some words may be missing', `${lost} Details are in Settings → Error log.`);
+    },
+    [settings.logRawAsr, pushToast]
+  );
+
   const handleStartRecording = useCallback(async () => {
     player.pause();
     const recorder = new CrossPlatformAudioRecorder();
@@ -762,6 +789,7 @@ export default function App() {
             modelId: settings.modelId,
             vocabulary: activeSession.vocabulary,
             chunking: settings.transcriptionMethod,
+            verbatim: settings.verbatimFillers,
             device: settings.device,
             modelSource: settings.modelSource,
             customModelBaseUrl: settings.customModelBaseUrl,
@@ -805,6 +833,7 @@ export default function App() {
     settings.modelSource,
     settings.modelId,
     settings.transcriptionMethod,
+    settings.verbatimFillers,
     settings.device,
     settings.customModelBaseUrl,
     settings.cloudTranscriptionEnabled,
@@ -868,7 +897,9 @@ export default function App() {
         transcriptionText: result.transcript,
         wordConfidence: result.wordConfidence,
         secondOpinionModelId: undefined,
+        rawAsrText: result.rawTranscript,
       }));
+      reportAsrQuality(result.rawTranscript, result.qualityNotes);
       setMobileTab('transcript');
       pushToast(
         'success',
@@ -888,7 +919,15 @@ export default function App() {
         getErrorDetails(err)
       );
     }
-  }, [ingestAudioBlob, pushToast, activeSession.speakerAliases, updateActiveSession, setMobileTab, settings.secondOpinionModelId]);
+  }, [
+    ingestAudioBlob,
+    pushToast,
+    activeSession.speakerAliases,
+    updateActiveSession,
+    setMobileTab,
+    settings.secondOpinionModelId,
+    reportAsrQuality,
+  ]);
 
   const handleDownloadAudio = useCallback(async () => {
     if (!activeAudioBlob || !activeSession) return;
@@ -955,6 +994,7 @@ export default function App() {
               : undefined,
           vocabulary: activeSession.vocabulary,
           chunking: settings.transcriptionMethod,
+          verbatim: settings.verbatimFillers,
           device: settings.device,
           modelSource: settings.modelSource,
           customModelBaseUrl: settings.customModelBaseUrl,
@@ -998,7 +1038,9 @@ export default function App() {
         transcriptionText: result.transcript,
         wordConfidence: result.wordConfidence,
         secondOpinionModelId: result.secondOpinionModelId,
+        rawAsrText: result.rawTranscript,
       }));
+      reportAsrQuality(result.rawTranscript, result.qualityNotes);
       setMobileTab('transcript');
       pushToast(
         'success',
@@ -1036,6 +1078,8 @@ export default function App() {
     settings.customModelBaseUrl,
     settings.cloudTranscriptionEnabled,
     settings.cloudAccessKey,
+    settings.verbatimFillers,
+    reportAsrQuality,
     updateActiveSession,
     pushToast,
     setMobileTab,
@@ -1960,6 +2004,16 @@ export default function App() {
                     onInspectLine={activeAudioBlob ? (i) => setSpectrogramLine(i) : undefined}
                     onResolveWord={handleResolveUncertainWord}
                     flagThresholds={flagThresholds}
+                    rawAsrWordCount={(activeSession.rawAsrText ?? '').split(/\s+/).filter(Boolean).length}
+                    onCopyRawAsr={() => {
+                      const raw = activeSession.rawAsrText ?? '';
+                      void navigator.clipboard
+                        ?.writeText(raw)
+                        .then(() =>
+                          pushToast('info', 'Raw ASR output copied', 'Whisper’s text before segmentation and maze coding is on the clipboard.')
+                        )
+                        .catch(() => pushToast('warning', 'Could not copy', 'Clipboard access was blocked by the browser.'));
+                    }}
                     onChangeFlagThresholds={(next) =>
                       updateSettings({
                         uncertainWordThreshold: next.uncertainBelow,
