@@ -580,3 +580,14 @@ export const VERBATIM_ASR_PROMPT = 'Um, so, uh, I was, I was gonna say, like, yo
 export function buildAsrPrompt(verbatim: boolean, vocabulary?: string): string {
   return [verbatim ? VERBATIM_ASR_PROMPT : '', (vocabulary ?? '').trim()].filter(Boolean).join(' ');
 }
+
+/**
+ * Closes an utterance that the user split off by hand: keeps existing terminal punctuation,
+ * otherwise adds "?" for question-shaped utterances and "." for the rest (never ">": the user
+ * decided the utterance is complete).
+ */
+export function closeUtterance(utterance: string): string {
+  const u = utterance.replace(/\s+/g, ' ').trim().replace(/[,;:]+$/, '');
+  if (!u || /[.!?>]["')\]]*$/.test(u)) return u;
+  return QUESTION_START.has(firstContentWord(u.split(' '))) ? `${u}?` : `${u}.`;
+}

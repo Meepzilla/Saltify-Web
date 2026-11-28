@@ -222,3 +222,33 @@ export function resolveFlagInMap(
   }
   return next;
 }
+
+/**
+ * After an utterance is split in two before word `wordIndex`, moves its flags to the two new
+ * lines (word indexes in the second line start again at 0).
+ */
+export function splitFlagsInMap(
+  map: WordConfidenceMap | undefined | null,
+  oldBody: string,
+  firstBody: string,
+  secondBody: string,
+  wordIndex: number
+): WordConfidenceMap | undefined {
+  if (!map) return undefined;
+  const oldKey = confidenceLineKey(oldBody);
+  const entries = map[oldKey];
+  if (!entries) return map;
+  const next: WordConfidenceMap = { ...map };
+  delete next[oldKey];
+  const firstEntries = entries.filter((e) => e.i < wordIndex);
+  const secondEntries = entries.filter((e) => e.i >= wordIndex).map((e) => ({ ...e, i: e.i - wordIndex }));
+  if (firstEntries.length) {
+    const k = confidenceLineKey(firstBody);
+    next[k] = [...(next[k] ?? []), ...firstEntries];
+  }
+  if (secondEntries.length) {
+    const k = confidenceLineKey(secondBody);
+    next[k] = [...(next[k] ?? []), ...secondEntries];
+  }
+  return next;
+}

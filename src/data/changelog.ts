@@ -24,6 +24,20 @@ export const APP_VERSION: string = __APP_VERSION__;
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '1.20.0',
+    date: '2026-11-28',
+    title: 'Split One Utterance Into Two',
+    summary: 'Tap any word and choose "Start new utterance here" to split a line that combined two utterances.',
+    changes: [
+      {
+        category: 'added',
+        summary: 'Start new utterance here (word menu)',
+        detail:
+          'Splits the line before the tapped word. Both lines keep the speaker; the first gets terminal punctuation (. or ? for questions); the second gets a timestamp estimated from the word\'s position; uncertain-word flags move with their words. Not available on a line\'s first word or inside a maze or code.',
+      },
+    ],
+  },
+  {
     version: '1.19.0',
     date: '2026-11-28',
     title: 'Verbatim Transcripts and SALT C-Unit Segmentation',

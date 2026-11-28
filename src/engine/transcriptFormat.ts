@@ -1,5 +1,5 @@
 import type { ClientInfo, SpeakerAliases, UtteranceLine } from '../types/saltify';
-import { formatSpeechStretch, isMazeOnly, mazeVerbatim, SOFT_JOIN } from './saltSegmentation';
+import { closeUtterance, formatSpeechStretch, isMazeOnly, mazeVerbatim, SOFT_JOIN } from './saltSegmentation';
 
 export function formatTimestamp(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
@@ -184,6 +184,51 @@ export function formatWhisperChunks(
   return extractWhisperUtterances(chunks, speechRegions)
     .map((u) => `[${u.timestampStr}] ${u.text}`)
     .join('\n');
+}
+
+/**
+ * True when an utterance body can be split before word `wordIndex`: not at the first word, and
+ * not inside a maze "( … )" or a bracket code "[ … ]" (those must stay whole).
+ */
+export function canSplitBefore(body: string, wordIndex: number): boolean {
+  const tokens = body.split(/\s+/).filter(Boolean);
+  if (wordIndex <= 0 || wordIndex >= tokens.length) return false;
+  const left = tokens.slice(0, wordIndex).join(' ');
+  const open = (ch: string, close: string) => (left.split(ch).length - 1) - (left.split(close).length - 1);
+  return open('(', ')') <= 0 && open('[', ']') <= 0 && open('{', '}') <= 0;
+}
+
+/**
+ * Splits utterance line `lineIndex` into two utterances before word `wordIndex` (whitespace
+ * tokens of its body). Both lines keep the speaker label; the first gets terminal punctuation;
+ * the second gets a timestamp estimated from the word's position between this line's time and the
+ * next timestamped line. Returns the new transcript text, or null when the split is not possible.
+ */
+export function splitUtteranceLine(
+  text: string,
+  aliases: SpeakerAliases,
+  lineIndex: number,
+  wordIndex: number
+): string | null {
+  const lines = parseUtteranceLines(text, aliases);
+  const line = lines[lineIndex];
+  if (!line || !canSplitBefore(line.body, wordIndex)) return null;
+  const tokens = line.body.split(/\s+/).filter(Boolean);
+  const first = closeUtterance(tokens.slice(0, wordIndex).join(' '));
+  const second = tokens.slice(wordIndex).join(' ');
+  const speakerPart = line.speaker ? `${line.speaker} ` : '';
+
+  let secondTs = '';
+  if (line.timestampSec !== null) {
+    const next = lines.slice(lineIndex + 1).find((l) => l.timestampSec !== null && l.timestampSec >= (line.timestampSec ?? 0));
+    const span = next?.timestampSec != null ? next.timestampSec - line.timestampSec : tokens.length * 0.4;
+    const t = line.timestampSec + (span * wordIndex) / tokens.length;
+    secondTs = `[${formatTimestamp(t)}] `;
+  }
+  const firstTs = line.timestampStr ? `[${line.timestampStr}] ` : '';
+  const rawLines = text.split(/\r?\n/);
+  rawLines.splice(lineIndex, 1, `${firstTs}${speakerPart}${first}`, `${secondTs}${speakerPart}${second}`);
+  return rawLines.join('\n');
 }
 
 /**
