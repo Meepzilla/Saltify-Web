@@ -65,6 +65,7 @@ import {
 import { replaceWordInBody } from './engine/modelFusion';
 import { insertPosCodes } from './engine/partsOfSpeech';
 import { hasPosCodes, stripPosCodes } from './engine/posCodes';
+import { buildMorphemeOriginals, hasMorphemeCodes, removeInflectionalMorphemes } from './engine/morphemeRemoval';
 import { resolveFlagInMap, splitFlagsInMap } from './engine/wordConfidence';
 import { computeSaltMetrics } from './engine/saltMetrics';
 import { DEMO_CLIENT_INFO, DEMO_TRANSCRIPT } from './engine/sampleData';
@@ -1290,6 +1291,14 @@ export default function App() {
       activeSession.conventionText.trim() || activeSession.transcriptionText.trim();
     if (!sourceText) return;
 
+    // Tapping Morphemes again removes the bound-morpheme coding (all other SALT coding is kept)
+    if (hasMorphemeCodes(sourceText)) {
+      const cleaned = removeInflectionalMorphemes(sourceText, activeSession.morphemeOriginals);
+      updateActiveSession((s) => ({ ...s, conventionText: cleaned, morphemesApplied: false }));
+      pushToast('info', 'Morphemes removed', 'Words are back to their original spelling; all other SALT coding was kept.');
+      return;
+    }
+
     const morphemeCoded = addInflectionalMorphemes(sourceText, [
       activeSession.speakerAliases.speaker1,
       activeSession.speakerAliases.speaker2,
@@ -1299,10 +1308,16 @@ export default function App() {
       ? insertPosCodes(morphemeCoded, activeSession.speakerAliases)
       : morphemeCoded;
 
+    const originals = buildMorphemeOriginals(
+      stripPosCodes(sourceText),
+      morphemeCoded,
+      activeSession.morphemeOriginals
+    );
     updateActiveSession((s) => ({
       ...s,
       conventionText: coded,
       morphemesApplied: true,
+      morphemeOriginals: originals,
     }));
     setMobileTab('salt');
     pushToast(

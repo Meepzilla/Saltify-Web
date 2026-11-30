@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { parseUtteranceClauseCoding } from '../engine/clauseAnalysis';
+import { hasMorphemeCodes } from '../engine/morphemeRemoval';
 import { hasPosCodes } from '../engine/posCodes';
 import { parseUtteranceLines } from '../engine/transcriptFormat';
 import type { SpeakerAliases } from '../types/saltify';
@@ -248,10 +249,15 @@ export function ConventionPane({
             <button
               id="add-morphemes-btn"
               type="button"
-              className={`btn btn-sm ${morphemesApplied ? 'btn-subtle step-done' : 'btn-secondary'}`}
+              className={`btn btn-sm ${morphemesApplied || hasMorphemeCodes(text) ? 'btn-subtle step-done' : 'btn-secondary'}`}
               disabled={grammarActive || disabled || (!text.trim() && !hasTranscript)}
               onClick={onAddMorphemes}
-              title="Apply SALT bound morphemes (/s, /z, /ed, /3s, /ing, contractions)"
+              title={
+                hasMorphemeCodes(text)
+                  ? 'Remove bound morpheme coding (dog/s → dogs, walk/ed → walked), keeping all other SALT coding'
+                  : 'Apply SALT bound morphemes (/s, /z, /ed, /3s, /ing, contractions)'
+              }
+              aria-pressed={hasMorphemeCodes(text)}
             >
               <SplitSquareHorizontal size={14} />
               <span>Morphemes</span>
@@ -527,7 +533,7 @@ export function ConventionPane({
         </div>
       )}
 
-      {!grammarActive && grammarCheckPerformed && !morphemesApplied && (
+      {!grammarActive && grammarCheckPerformed && !morphemesApplied && !hasMorphemeCodes(text) && (
         <div
           className="correction-workbench"
           style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}

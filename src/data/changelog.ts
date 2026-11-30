@@ -24,6 +24,20 @@ export const APP_VERSION: string = __APP_VERSION__;
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '1.21.0',
+    date: '2026-11-30',
+    title: 'Remove Morphemes',
+    summary: 'Tap Morphemes again to take the bound morpheme coding back out.',
+    changes: [
+      {
+        category: 'added',
+        summary: 'Morphemes button is now a toggle',
+        detail:
+          'When the SALT Convention box has morpheme coding (dog/s, walk/ed, go/3s, run/ing, John/z, it/\'s), the Morphemes button shows as done; tapping it removes the coding and puts each word back to its original spelling (babies, stopped, didn\'t). Mazes, error codes, omissions like walk/*3s, clause and part-of-speech codes are all kept.',
+      },
+    ],
+  },
+  {
     version: '1.20.1',
     date: '2026-11-30',
     title: 'Keyboard Stays Open When Editing a Word',
