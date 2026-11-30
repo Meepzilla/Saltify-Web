@@ -61,9 +61,21 @@ export function OverflowMenu({
 
   const close = useCallback(() => setOpen(false), []);
 
+  /** True while a text field inside the open menu has focus (the on-screen keyboard is up). */
+  const isTypingInMenu = () => {
+    const active = document.activeElement;
+    return (
+      !!active &&
+      !!menuRef.current?.contains(active) &&
+      (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || (active as HTMLElement).isContentEditable)
+    );
+  };
+
   useLayoutEffect(() => {
     if (!open || !buttonRef.current) return;
     const place = () => {
+      // The on-screen keyboard resizes the viewport: keep the menu where it is while typing
+      if (isTypingInMenu()) return;
       const r = buttonRef.current!.getBoundingClientRect();
       const top = r.bottom + 6;
       const maxHeight = Math.max(160, window.innerHeight - top - 12);
@@ -84,8 +96,8 @@ export function OverflowMenu({
   useEffect(() => {
     if (!open) return;
     const onPointer = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (menuRef.current?.contains(t) || buttonRef.current?.contains(t)) return;
+      const t = e.target;
+      if (t instanceof Node && (menuRef.current?.contains(t) || buttonRef.current?.contains(t))) return;
       close();
     };
     const onKey = (e: KeyboardEvent) => {
@@ -95,7 +107,12 @@ export function OverflowMenu({
       }
     };
     const onScroll = (e: Event) => {
-      if (menuRef.current?.contains(e.target as Node)) return;
+      // Scroll events can come from window/visualViewport, which are not DOM nodes
+      if (e.target instanceof Node && menuRef.current?.contains(e.target)) return;
+      // Typing in a field inside the menu (e.g. "Replace with…"): iPad/iPhone Safari scrolls the
+      // page to keep the field above the on-screen keyboard. Closing here would remove the
+      // field and dismiss the keyboard immediately, so stay open while the field has focus.
+      if (isTypingInMenu()) return;
       close();
     };
     document.addEventListener('pointerdown', onPointer);
