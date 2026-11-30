@@ -24,6 +24,34 @@ export const APP_VERSION: string = __APP_VERSION__;
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '1.20.1',
+    date: '2026-11-30',
+    title: 'Keyboard Stays Open When Editing a Word',
+    summary: 'On iPad and iPhone, tapping "Replace with…" or "Insert after…" no longer closes the keyboard straight away.',
+    changes: [
+      {
+        category: 'fixed',
+        summary: 'On-screen keyboard closing immediately in word menus',
+        detail:
+          'Safari scrolls the page to keep the text field above the keyboard, and the word menu used to close on any scroll, which removed the field and dismissed the keyboard. The menu now stays open (and in place) while you type in it; scrolling still closes it otherwise.',
+      },
+    ],
+  },
+  {
+    version: '1.20.0',
+    date: '2026-11-28',
+    title: 'Split One Utterance Into Two',
+    summary: 'Tap any word and choose "Start new utterance here" to split a line that combined two utterances.',
+    changes: [
+      {
+        category: 'added',
+        summary: 'Start new utterance here (word menu)',
+        detail:
+          'Splits the line before the tapped word. Both lines keep the speaker; the first gets terminal punctuation (. or ? for questions); the second gets a timestamp estimated from the word\'s position; uncertain-word flags move with their words. Not available on a line\'s first word or inside a maze or code.',
+      },
+    ],
+  },
+  {
     version: '1.19.0',
     date: '2026-11-28',
     title: 'Verbatim Transcripts and SALT C-Unit Segmentation',

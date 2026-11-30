@@ -3,6 +3,7 @@ import {
   AudioLines,
   Check,
   Copy,
+  Scissors,
   Replace,
   List,
   Lock,
@@ -15,6 +16,7 @@ import {
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   applySpeakerLabelsToLines,
+  canSplitBefore,
   parseUtteranceLines,
 } from '../engine/transcriptFormat';
 import {
@@ -65,6 +67,8 @@ interface TranscriptionPaneProps {
   /** Live review sensitivity for flags. */
   flagThresholds?: FlagThresholds;
   onChangeFlagThresholds?: (next: FlagThresholds) => void;
+  /** Splits one utterance into two, starting the new utterance at word `wordIndex`. */
+  onSplitUtterance?: (lineIndex: number, wordIndex: number) => void;
   /** Copies the raw ASR output (before segmentation / maze coding) of the last transcription. */
   onCopyRawAsr?: () => void;
   rawAsrWordCount?: number;
@@ -95,6 +99,7 @@ export function TranscriptionPane({
   onChangeFlagThresholds,
   onCopyRawAsr,
   rawAsrWordCount = 0,
+  onSplitUtterance,
 }: TranscriptionPaneProps) {
   const [locked, setLocked] = useState(true);
   const [viewMode, setViewMode] = useState<'interactive' | 'raw'>('interactive');
@@ -134,7 +139,24 @@ export function TranscriptionPane({
   const wordsEditable = Boolean(onResolveWord) && !disabled;
 
   /** Edit menu for any (unflagged) word: replace it, insert a word after it, remove it, listen. */
-  const editMenuFor = (lineIndex: number, wordIndex: number, token: string, node: ReactNode) => {
+  /** "Start new utterance here": splits the line before this word (not inside a maze or code). */
+  const splitItems = (lineIndex: number, wordIndex: number, body: string): OverflowMenuItem[] => {
+    if (!onSplitUtterance) return [];
+    const allowed = canSplitBefore(body, wordIndex);
+    return [
+      {
+        key: 'split',
+        label: 'Start new utterance here',
+        hint: allowed ? undefined : wordIndex === 0 ? 'first word' : 'inside a maze/code',
+        icon: <Scissors size={15} />,
+        dividerBefore: true,
+        disabled: !allowed,
+        onSelect: () => onSplitUtterance(lineIndex, wordIndex),
+      },
+    ];
+  };
+
+  const editMenuFor = (lineIndex: number, wordIndex: number, token: string, body: string, node: ReactNode) => {
     if (!onResolveWord) return node;
     const core = token.replace(/^[^A-Za-z0-9']+|[^A-Za-z0-9']+$/g, '');
     const items: OverflowMenuItem[] = [
@@ -174,6 +196,7 @@ export function TranscriptionPane({
         icon: <Trash2 size={15} />,
         onSelect: () => onResolveWord(lineIndex, wordIndex, ''),
       },
+      ...splitItems(lineIndex, wordIndex, body),
     ];
     if (onInspectLine) {
       items.push({
@@ -204,7 +227,7 @@ export function TranscriptionPane({
     const tokens = body.split(/\s+/).filter(Boolean);
     return (wordIndex: number, node: ReactNode) => {
       const f = flagged.get(wordIndex);
-      if (!f) return wordsEditable ? editMenuFor(lineIndex, wordIndex, tokens[wordIndex] ?? '', node) : node;
+      if (!f) return wordsEditable ? editMenuFor(lineIndex, wordIndex, tokens[wordIndex] ?? '', body, node) : node;
       const pct = Math.round(f.p * 100);
       const isDisagreement = f.a !== undefined;
       const heardNothing = f.a === '';
@@ -266,7 +289,8 @@ export function TranscriptionPane({
           hint: `${pct}%`,
           icon: <Check size={15} />,
           onSelect: () => onResolveWord(lineIndex, wordIndex, null),
-        }
+        },
+        ...splitItems(lineIndex, wordIndex, body)
       );
       if (onInspectLine) {
         items.push({

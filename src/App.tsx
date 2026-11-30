@@ -65,7 +65,7 @@ import {
 import { replaceWordInBody } from './engine/modelFusion';
 import { insertPosCodes } from './engine/partsOfSpeech';
 import { hasPosCodes, stripPosCodes } from './engine/posCodes';
-import { resolveFlagInMap } from './engine/wordConfidence';
+import { resolveFlagInMap, splitFlagsInMap } from './engine/wordConfidence';
 import { computeSaltMetrics } from './engine/saltMetrics';
 import { DEMO_CLIENT_INFO, DEMO_TRANSCRIPT } from './engine/sampleData';
 import {
@@ -86,6 +86,7 @@ import {
 import {
   formatDurationPadded,
   parseUtteranceLines,
+  splitUtteranceLine,
   remapSpeakerAliases,
   swapSpeakersInTranscript,
 } from './engine/transcriptFormat';
@@ -1523,6 +1524,30 @@ export default function App() {
     [updateActiveSession]
   );
 
+  /** Splits one utterance into two, starting the new one at the chosen word. */
+  const handleSplitUtterance = useCallback(
+    (lineIndex: number, wordIndex: number) => {
+      updateActiveSession((s) => {
+        const next = splitUtteranceLine(s.transcriptionText, s.speakerAliases, lineIndex, wordIndex);
+        if (next === null) return s;
+        const oldBody = parseUtteranceLines(s.transcriptionText, s.speakerAliases)[lineIndex]?.body ?? '';
+        const newLines = parseUtteranceLines(next, s.speakerAliases);
+        return {
+          ...s,
+          transcriptionText: next,
+          wordConfidence: splitFlagsInMap(
+            s.wordConfidence,
+            oldBody,
+            newLines[lineIndex]?.body ?? '',
+            newLines[lineIndex + 1]?.body ?? '',
+            wordIndex
+          ),
+        };
+      });
+    },
+    [updateActiveSession]
+  );
+
   const flagThresholds = useMemo(
     () => ({
       uncertainBelow: settings.uncertainWordThreshold,
@@ -2003,6 +2028,7 @@ export default function App() {
                     }
                     onInspectLine={activeAudioBlob ? (i) => setSpectrogramLine(i) : undefined}
                     onResolveWord={handleResolveUncertainWord}
+                    onSplitUtterance={handleSplitUtterance}
                     flagThresholds={flagThresholds}
                     rawAsrWordCount={(activeSession.rawAsrText ?? '').split(/\s+/).filter(Boolean).length}
                     onCopyRawAsr={() => {
