@@ -148,6 +148,8 @@ export interface SessionRecord {
   vocabulary?: string;
   /** Raw ASR output of the last transcription, before segmentation and maze coding. */
   rawAsrText?: string;
+  /** Original spelling of each word "Morphemes" coded (dog/s → dogs), so the coding can be removed exactly. */
+  morphemeOriginals?: Record<string, string>;
 }
 
 export interface UtteranceLine {

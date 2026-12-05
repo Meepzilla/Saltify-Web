@@ -73,7 +73,7 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
               <li>
                 <strong>Grammar Check, Morphemes &amp; Clauses:</strong> Run{' '}
                 <strong>Grammar</strong> to review SALT error codes and mazes step by step,
-                click <strong>Morphemes</strong> for bound inflectional morphemes, and open{' '}
+                click <strong>Morphemes</strong> for bound inflectional morphemes (tap again to remove them), and open{' '}
                 <strong>Clauses</strong> to score SALT Subordination Index
                 (<code>[SI-0]</code>–<code>[SI-4+]</code>, <code>[SI-X]</code>) or tap inline
                 clause boundaries (<code>[MC]</code>, <code>[SC]</code>, <code>[RC]</code>,{' '}
