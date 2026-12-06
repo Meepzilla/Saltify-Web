@@ -402,7 +402,12 @@ export function TranscriptionPane({
                 key: 'view',
                 label: viewMode === 'interactive' ? 'Edit as plain text' : 'Show utterance lines',
                 icon: viewMode === 'interactive' ? <AlignLeft size={15} /> : <List size={15} />,
-                onSelect: () => setViewMode((m) => (m === 'interactive' ? 'raw' : 'interactive')),
+                onSelect: () => {
+                  // Editing as plain text means typing: unlock, or the field is read-only and
+                  // iPad/iPhone flash the keyboard and close it again.
+                  if (viewMode === 'interactive') setLocked(false);
+                  setViewMode((m) => (m === 'interactive' ? 'raw' : 'interactive'));
+                },
               },
               {
                 key: 'lock',

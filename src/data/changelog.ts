@@ -24,6 +24,32 @@ export const APP_VERSION: string = __APP_VERSION__;
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '1.21.1',
+    date: '2026-12-06',
+    title: 'iPad Keyboard Fixes',
+    summary: 'The on-screen keyboard now opens and stays open when editing on iPad and iPhone.',
+    changes: [
+      {
+        category: 'fixed',
+        summary: '"Edit as plain text" opened a read-only box',
+        detail:
+          'Choosing "Edit as plain text" in the Transcript or SALT Convention ⋯ menu now also unlocks the box. Before, the box stayed locked (read-only), so iPad flashed the keyboard and closed it again.',
+      },
+      {
+        category: 'fixed',
+        summary: 'Word menus closing as the keyboard opens',
+        detail:
+          'Tapping "Replace with…" or "Insert after…" keeps the menu open even when Safari scrolls the page before the field is focused, and opening a menu no longer scrolls the page.',
+      },
+      {
+        category: 'fixed',
+        summary: 'SALT code chips closing the keyboard',
+        detail:
+          'Tapping [EW:], (), [EO:] and the other chips during Grammar review keeps the cursor and keyboard in the correction box.',
+      },
+    ],
+  },
+  {
     version: '1.21.0',
     date: '2026-11-30',
     title: 'Remove Morphemes',
