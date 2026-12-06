@@ -200,6 +200,8 @@ export function ConventionPane({
       ? 1
       : snippet.length;
 
+    // Focus inside the tap itself: iOS only opens the keyboard for focus during a user gesture
+    el.focus();
     requestAnimationFrame(() => {
       el.focus();
       el.setSelectionRange(start + caretOffset, start + caretOffset);
@@ -302,8 +304,12 @@ export function ConventionPane({
                 key: 'view',
                 label: viewMode === 'highlighted' ? 'Edit as plain text' : 'Show coded lines',
                 icon: viewMode === 'highlighted' ? <AlignLeft size={15} /> : <Eye size={15} />,
-                onSelect: () =>
-                  setViewMode((m) => (m === 'highlighted' ? 'raw' : 'highlighted')),
+                onSelect: () => {
+                  // Editing as plain text means typing: unlock, or the field is read-only and
+                  // iPad/iPhone flash the keyboard and close it again.
+                  if (viewMode === 'highlighted') setLocked(false);
+                  setViewMode((m) => (m === 'highlighted' ? 'raw' : 'highlighted'));
+                },
               },
               {
                 key: 'lock',
@@ -481,6 +487,8 @@ export function ConventionPane({
                 type="button"
                 className="salt-chip-btn"
                 title={chip.title}
+                // Keep focus (and the on-screen keyboard) in the correction box while tapping chips
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => insertSaltChip(chip.insert)}
               >
                 {chip.label}

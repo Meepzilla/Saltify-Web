@@ -36,6 +36,13 @@ interface OverflowMenuProps {
   disabled?: boolean;
 }
 
+/** Text inputs (not buttons, checkboxes or sliders): focusing one opens the on-screen keyboard. */
+function isTextField(el: Element): boolean {
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el instanceof HTMLInputElement) return !/^(button|submit|reset|checkbox|radio|range|color|file|image)$/.test(el.type);
+  return (el as HTMLElement).isContentEditable === true;
+}
+
 /**
  * Compact "⋯" menu for secondary actions. Positioned with `position: fixed` so it is never
  * clipped by scrolling panes, and closes on outside tap, Escape, or selection.
@@ -61,14 +68,18 @@ export function OverflowMenu({
 
   const close = useCallback(() => setOpen(false), []);
 
-  /** True while a text field inside the open menu has focus (the on-screen keyboard is up). */
+  /** When a text field inside the menu was last touched (ms); see isTypingInMenu. */
+  const fieldTouchedAtRef = useRef(0);
+
+  /**
+   * True while a text field inside the open menu has focus (the on-screen keyboard is up), or
+   * was tapped in the last 1.5 s: iPad/iPhone Safari may scroll and resize the page for the
+   * keyboard before the field reports focus.
+   */
   const isTypingInMenu = () => {
+    if (Date.now() - fieldTouchedAtRef.current < 1500) return true;
     const active = document.activeElement;
-    return (
-      !!active &&
-      !!menuRef.current?.contains(active) &&
-      (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || (active as HTMLElement).isContentEditable)
-    );
+    return !!active && !!menuRef.current?.contains(active) && isTextField(active);
   };
 
   useLayoutEffect(() => {
@@ -97,7 +108,11 @@ export function OverflowMenu({
     if (!open) return;
     const onPointer = (e: PointerEvent) => {
       const t = e.target;
-      if (t instanceof Node && (menuRef.current?.contains(t) || buttonRef.current?.contains(t))) return;
+      if (t instanceof Node && menuRef.current?.contains(t)) {
+        if (t instanceof Element && isTextField(t)) fieldTouchedAtRef.current = Date.now();
+        return;
+      }
+      if (t instanceof Node && buttonRef.current?.contains(t)) return;
       close();
     };
     const onKey = (e: KeyboardEvent) => {
@@ -118,14 +133,15 @@ export function OverflowMenu({
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);
     window.addEventListener('scroll', onScroll, true);
-    // Focus first enabled item for keyboard users
+    // Focus first enabled item for keyboard users (without scrolling, which would close the menu)
     requestAnimationFrame(() => {
-      menuRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
+      menuRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus({ preventScroll: true });
     });
     return () => {
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('scroll', onScroll, true);
+      fieldTouchedAtRef.current = 0;
     };
   }, [open, close]);
 
